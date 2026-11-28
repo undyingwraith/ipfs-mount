@@ -42,7 +42,7 @@ pub async fn mount<S: AsRef<str>>(mountpoint: S, path: S) -> MountHandle {
 	mount_options.uid(uid).gid(gid); //.read_only(true);
 
 	Session::new(mount_options)
-		.mount_with_unprivileged(IpfsMfs::new(path), mountpoint.as_ref())
+		.mount_with_unprivileged(IpfsMfs::new(path, uid, gid), mountpoint.as_ref())
 		.await
 		.unwrap()
 }

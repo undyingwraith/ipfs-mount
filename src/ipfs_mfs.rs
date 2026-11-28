@@ -29,13 +29,17 @@ const STATFS: ReplyStatFs = ReplyStatFs {
 
 pub struct IpfsMfs {
 	path: PathBuf,
+	uid: u32,
+	gid: u32,
 }
 
 impl IpfsMfs {
 	/// Creates a new instance of [`IpfsMfs`].
-	pub fn new<S: AsRef<str>>(path: S) -> Self {
+	pub fn new<S: AsRef<str>>(path: S, uid: u32, gid: u32) -> Self {
 		Self {
 			path: PathBuf::from(path.as_ref()),
+			uid,
+			gid,
 		}
 	}
 }
@@ -79,8 +83,8 @@ impl ReadonlyBaseFs for IpfsMfs {
 			kind,
 			perm: if kind == FileType::Directory { 0o755 } else { 0o644 },
 			nlink: if kind == FileType::Directory { 2 } else { 1 },
-			uid: 501, //TODO: use user that started the rust program
-			gid: 20,  //TODO: same for group
+			uid: self.uid,
+			gid: self.gid,
 			rdev: 0,
 			#[cfg(target_os = "macos")]
 			flags: 0,
