@@ -5,7 +5,6 @@ use fuse3::{Errno, FileType, Result};
 use futures_util::stream;
 use futures_util::stream::Stream;
 use libc::ENOENT;
-use regex::Regex;
 use std::ffi::OsStr;
 use std::io::Write;
 use std::iter::Iterator;
@@ -47,10 +46,6 @@ impl IpfsMfs {
 impl ReadonlyBaseFs for IpfsMfs {
 	fn stat(&self, path: &str) -> Option<FileAttr> {
 		let path = self.path.join(PathBuf::from(path).strip_prefix("/").unwrap());
-		let re = Regex::new(
-			r"^[A-Za-z0-9]+\nSize: (\d+)\nCumulativeSize: (\d+)\nChildBlocks: (\d+)\nType: (directory|file)",
-		)
-		.unwrap();
 		let output = Command::new("ipfs")
 			.arg("files")
 			.arg("stat")
@@ -58,19 +53,31 @@ impl ReadonlyBaseFs for IpfsMfs {
 			.output()
 			.expect("Failed to execute command");
 
+		if !output.status.success() {
+			return None;
+		}
+
 		let out = String::from_utf8(output.stdout).expect("Failed to parse output");
-		let res = re.captures(&out);
 
-		res.as_ref()?;
+		let mut size: u64 = 0;
+		let mut kind = FileType::RegularFile;
 
-		let caps = res.unwrap();
-
-		let size = caps[1].parse::<u64>().unwrap();
-		let kind = if &caps[4] == "directory" {
-			FileType::Directory
-		} else {
-			FileType::RegularFile
-		};
+		for line in out.lines().skip(1) {
+			let i = line.find(":").expect("Malformed ipfs output");
+			let key = &line[0..i];
+			let value = &line[i + 2..];
+			match key {
+				"Size" => size = value.parse::<u64>().expect("failed to parse size"),
+				"Type" => {
+					kind = if value == "directory" {
+						FileType::Directory
+					} else {
+						FileType::RegularFile
+					}
+				}
+				_ => {}
+			}
+		}
 
 		Some(FileAttr {
 			size,
