@@ -4,7 +4,7 @@ use fuse3::path::prelude::*;
 use fuse3::{Errno, FileType, Result};
 use futures_util::stream;
 use futures_util::stream::Stream;
-use libc::ENOENT;
+use libc::{ENOENT, ENOTSUP};
 use std::ffi::OsStr;
 use std::io::Write;
 use std::iter::Iterator;
@@ -44,7 +44,7 @@ impl IpfsMfs {
 }
 
 impl ReadonlyBaseFs for IpfsMfs {
-	fn stat(&self, path: &str) -> Option<FileAttr> {
+	fn stat(&self, path: &PathBuf) -> Option<FileAttr> {
 		let path = self.path.join(PathBuf::from(path).strip_prefix("/").unwrap());
 		let output = Command::new("ipfs")
 			.arg("files")
@@ -99,7 +99,7 @@ impl ReadonlyBaseFs for IpfsMfs {
 		})
 	}
 
-	fn read(&self, path: &str, offset: u64, size: u32) -> Vec<u8> {
+	fn read(&self, path: &PathBuf, offset: u64, size: u32) -> Vec<u8> {
 		let path = self.path.join(PathBuf::from(path).strip_prefix("/").unwrap());
 		let output = Command::new("ipfs")
 			.arg("files")
@@ -115,7 +115,7 @@ impl ReadonlyBaseFs for IpfsMfs {
 		output.stdout
 	}
 
-	fn ls(&self, path: &str) -> Vec<String> {
+	fn ls(&self, path: &PathBuf) -> Vec<String> {
 		let path = self.path.join(PathBuf::from(path).strip_prefix("/").unwrap());
 		let output = Command::new("ipfs")
 			.arg("files")
@@ -130,8 +130,8 @@ impl ReadonlyBaseFs for IpfsMfs {
 }
 
 impl WriteableBaseFs for IpfsMfs {
-	fn write(&self, path: &str, offset: u64, data: &[u8]) {
-		let path = self.path.join(PathBuf::from(path).strip_prefix("/").unwrap());
+	fn write(&self, path: &PathBuf, offset: u64, data: &[u8]) {
+		let path = self.path.join(path.strip_prefix("/").unwrap());
 		let mut child = Command::new("ipfs")
 			.arg("files")
 			.arg("write")
@@ -155,7 +155,7 @@ impl WriteableBaseFs for IpfsMfs {
 		});
 	}
 
-	fn create(&self, path: &str) {
+	fn create(&self, path: &PathBuf) {
 		let path = self.path.join(PathBuf::from(path).strip_prefix("/").unwrap());
 		let _output = Command::new("ipfs")
 			.arg("files")
@@ -166,8 +166,8 @@ impl WriteableBaseFs for IpfsMfs {
 			.expect("Failed to execute command");
 	}
 
-	fn mkdir(&self, path: &str) {
-		let path = self.path.join(PathBuf::from(path).strip_prefix("/").unwrap());
+	fn mkdir(&self, path: &PathBuf) {
+		let path = self.path.join(path.strip_prefix("/").unwrap());
 		let _output = Command::new("ipfs")
 			.arg("files")
 			.arg("mkdir")
@@ -176,9 +176,9 @@ impl WriteableBaseFs for IpfsMfs {
 			.expect("Failed to execute command");
 	}
 
-	fn mv(&self, source: &str, target: &str) {
-		let source_path = self.path.join(PathBuf::from(source).strip_prefix("/").unwrap());
-		let target_path = self.path.join(PathBuf::from(target).strip_prefix("/").unwrap());
+	fn mv(&self, source: &PathBuf, target: &PathBuf) {
+		let source_path = self.path.join(source.strip_prefix("/").unwrap());
+		let target_path = self.path.join(target.strip_prefix("/").unwrap());
 		let _output = Command::new("ipfs")
 			.arg("files")
 			.arg("mv")
@@ -188,8 +188,8 @@ impl WriteableBaseFs for IpfsMfs {
 			.expect("Failed to execute command");
 	}
 
-	fn rm(&self, path: &str) {
-		let path = self.path.join(PathBuf::from(path).strip_prefix("/").unwrap());
+	fn rm(&self, path: &PathBuf) {
+		let path = self.path.join(path.strip_prefix("/").unwrap());
 		let _output = Command::new("ipfs")
 			.arg("files")
 			.arg("rm")
@@ -198,8 +198,8 @@ impl WriteableBaseFs for IpfsMfs {
 			.expect("Failed to execute command");
 	}
 
-	fn rmdir(&self, path: &str) {
-		let path = self.path.join(PathBuf::from(path).strip_prefix("/").unwrap());
+	fn rmdir(&self, path: &PathBuf) {
+		let path = self.path.join(path.strip_prefix("/").unwrap());
 		let _output = Command::new("ipfs")
 			.arg("files")
 			.arg("rm")
@@ -212,34 +212,33 @@ impl WriteableBaseFs for IpfsMfs {
 
 impl PathFilesystem for IpfsMfs {
 	async fn init(&self, _req: Request) -> Result<ReplyInit> {
-		println!("init {:?}", self.path);
-		//TODO: validate ipfs is reachable
-		Ok(ReplyInit {
-			max_write: NonZeroU32::new(16 * 1024).unwrap(),
-		})
+		let res = Command::new("ipfs")
+			.arg("id")
+			.output()
+			.expect("Failed to run ipfs command");
+
+		if res.status.success() {
+			Ok(ReplyInit {
+				max_write: NonZeroU32::new(16 * 1024).unwrap(),
+			})
+		} else {
+			Err(Errno::from(ENOTSUP))
+		}
 	}
 
-	async fn destroy(&self, _req: Request) {
-		// NOOP
-	}
+	async fn destroy(&self, _req: Request) {} // NOOP
 
 	async fn lookup(&self, _req: Request, parent: &OsStr, name: &OsStr) -> Result<ReplyEntry> {
-		println!("lookup {:?} {:?}", parent, name);
-		let mut path = PathBuf::from(parent);
-		path.push(name);
-		let stat = self.stat(path.to_str().unwrap()).ok_or_else(|| Errno::from(ENOENT))?;
+		let path = PathBuf::from(parent).join(name);
+		let stat = self.stat(&path).ok_or_else(|| Errno::from(ENOENT))?;
 
 		Ok(ReplyEntry { ttl: TTL, attr: stat })
 	}
 
-	async fn forget(&self, _req: Request, inode: &OsStr, _nlookup: u64) {
-		println!("forget {:?}", inode);
-		//TODO: free up path in self.entries
-	}
+	async fn forget(&self, _req: Request, _path: &OsStr, _nlookup: u64) {} // NOOP
 
 	async fn getattr(&self, _req: Request, path: Option<&OsStr>, _fh: Option<u64>, _flags: u32) -> Result<ReplyAttr> {
-		let path = path.ok_or_else(Errno::new_not_exist)?.to_string_lossy();
-		println!("getattr {:?}", path);
+		let path = PathBuf::from(path.ok_or_else(Errno::new_not_exist)?);
 
 		let res = self.stat(&path).ok_or_else(|| Errno::from(ENOENT))?;
 
@@ -253,8 +252,7 @@ impl PathFilesystem for IpfsMfs {
 		_fh: Option<u64>,
 		_set_attr: SetAttr,
 	) -> Result<ReplyAttr> {
-		let path = path.ok_or_else(Errno::new_not_exist)?.to_string_lossy();
-		println!("setattr {:?}", path);
+		let path = PathBuf::from(path.ok_or_else(Errno::new_not_exist)?);
 
 		let res = self.stat(&path).ok_or_else(|| Errno::from(ENOENT))?;
 
@@ -269,42 +267,29 @@ impl PathFilesystem for IpfsMfs {
 		_mode: u32, //TODO: use this if applicable
 		_umask: u32,
 	) -> Result<ReplyEntry> {
-		println!("mkdir {:?} {:?}", parent, name);
-		let mut path = PathBuf::from(parent);
-		path.push(name);
-		let path = path.to_str().unwrap();
+		let path = PathBuf::from(parent).join(name);
 
-		WriteableBaseFs::mkdir(self, path);
+		WriteableBaseFs::mkdir(self, &path);
 
 		//TODO: better error handling/throwing
 
-		let stat = self.stat(path).ok_or_else(|| Errno::from(ENOENT))?;
+		let stat = self.stat(&path).ok_or_else(|| Errno::from(ENOENT))?;
 
 		Ok(ReplyEntry { ttl: TTL, attr: stat })
 	}
 
 	async fn unlink(&self, _req: Request, parent: &OsStr, name: &OsStr) -> Result<()> {
-		println!("unlink {:?} {:?}", parent, name);
-		let mut path = PathBuf::from(parent);
-		path.push(name);
-		let path = path.to_str().unwrap();
+		let path = PathBuf::from(parent).join(name);
 
-		self.rm(path);
-
-		//TODO: better error handling/throwing
+		self.rm(&path);
 
 		Ok(())
 	}
 
 	async fn rmdir(&self, _req: Request, parent: &OsStr, name: &OsStr) -> Result<()> {
-		println!("rmdir {:?} {:?}", parent, name);
-		let mut path = PathBuf::from(parent);
-		path.push(name);
-		let path = path.to_str().unwrap();
+		let path = PathBuf::from(parent).join(name);
 
-		WriteableBaseFs::rmdir(self, path);
-
-		//TODO: better error handling/throwing
+		WriteableBaseFs::rmdir(self, &path);
 
 		Ok(())
 	}
@@ -317,24 +302,16 @@ impl PathFilesystem for IpfsMfs {
 		new_parent: &OsStr,
 		new_name: &OsStr,
 	) -> Result<()> {
-		println!("rename {:?} {:?} {:?} {:?}", parent, name, new_parent, new_name);
-		let mut source = PathBuf::from(parent);
-		source.push(name);
-		let source = source.to_str().unwrap();
-		let mut target = PathBuf::from(new_parent);
-		target.push(new_name);
-		let target = target.to_str().unwrap();
+		let source = PathBuf::from(parent).join(name);
+		let target = PathBuf::from(new_parent).join(new_name);
 
-		self.mv(source, target);
-
-		//TODO: better error handling/throwing
+		self.mv(&source, &target);
 
 		Ok(())
 	}
 
 	async fn open(&self, _req: Request, path: &OsStr, _flags: u32) -> Result<ReplyOpen> {
-		println!("open {:?}", path);
-		let path = path.to_string_lossy();
+		let path = PathBuf::from(path);
 		let stat = self.stat(&path).ok_or_else(|| Errno::from(ENOENT))?;
 
 		if stat.kind != FileType::Directory {
@@ -345,8 +322,7 @@ impl PathFilesystem for IpfsMfs {
 	}
 
 	async fn read(&self, _req: Request, path: Option<&OsStr>, _fh: u64, offset: u64, size: u32) -> Result<ReplyData> {
-		println!("read {:?} {:?} {:?}", path, offset, size);
-		let path = path.ok_or_else(Errno::new_not_exist)?.to_string_lossy();
+		let path = PathBuf::from(path.ok_or_else(Errno::new_not_exist)?);
 		let data = ReadonlyBaseFs::read(self, &path, offset, size);
 		Ok(ReplyData { data: data.into() })
 	}
@@ -361,8 +337,7 @@ impl PathFilesystem for IpfsMfs {
 		_write_flags: u32,
 		_flags: u32,
 	) -> Result<ReplyWrite> {
-		println!("write {:?} {:?}", path, offset);
-		let path = path.ok_or_else(Errno::new_not_exist)?.to_string_lossy();
+		let path = PathBuf::from(path.ok_or_else(Errno::new_not_exist)?);
 
 		WriteableBaseFs::write(self, &path, offset, data);
 
@@ -379,14 +354,11 @@ impl PathFilesystem for IpfsMfs {
 		_mode: u32, //TODO: use this if applicable
 		flags: u32, //TODO: use this if applicable
 	) -> Result<ReplyCreated> {
-		println!("create {:?} {:?}", parent, name);
-		let mut path = PathBuf::from(parent);
-		path.push(name);
-		let path = path.to_str().unwrap();
+		let path = PathBuf::from(parent).join(name);
 
-		WriteableBaseFs::create(self, path);
+		WriteableBaseFs::create(self, &path);
 
-		let stat = self.stat(path).ok_or_else(|| Errno::from(ENOENT))?;
+		let stat = self.stat(&path).ok_or_else(|| Errno::from(ENOENT))?;
 
 		Ok(ReplyCreated {
 			ttl: TTL,
@@ -406,8 +378,7 @@ impl PathFilesystem for IpfsMfs {
 		_length: u64,
 		_mode: u32,
 	) -> Result<()> {
-		println!("fallocate {:?}", path);
-		let path = path.ok_or_else(Errno::new_not_exist)?.to_string_lossy();
+		let path = PathBuf::from(path.ok_or_else(Errno::new_not_exist)?);
 		let stat = self.stat(&path).ok_or_else(|| Errno::from(ENOENT))?;
 
 		if stat.kind != FileType::Directory {
@@ -424,19 +395,16 @@ impl PathFilesystem for IpfsMfs {
 		_fh: u64,
 		offset: i64,
 	) -> Result<ReplyDirectory<impl Stream<Item = Result<DirectoryEntry>> + Send + '_>> {
-		println!("readdir {:?} {:?}", path, offset);
-		let path = path.to_str().unwrap();
+		let path = PathBuf::from(path);
 		let mut items = Vec::from([".".to_owned(), "..".to_owned()]);
-		let mut names = self.ls(path);
+		let mut names = self.ls(&path);
 		items.append(&mut names);
 		let to_skip = if offset == 0 { offset } else { offset + 1 } as usize;
 
 		let mut res = Vec::new();
 		for (i, name) in items.into_iter().enumerate().skip(to_skip) {
-			let mut path = PathBuf::from(path);
-			path.push(&name);
-			let path = path.to_str().unwrap();
-			let stat = self.stat(path).unwrap();
+			let path = path.join(&name);
+			let stat = self.stat(&path).unwrap();
 			res.push(Ok(DirectoryEntry {
 				kind: stat.kind,
 				name: name.into(),
@@ -457,19 +425,16 @@ impl PathFilesystem for IpfsMfs {
 		offset: u64,
 		_lock_owner: u64,
 	) -> Result<ReplyDirectoryPlus<impl Stream<Item = Result<DirectoryEntryPlus>> + Send + '_>> {
-		println!("readdirplus {:?} {:?}", path, offset);
-		let path = path.to_str().unwrap();
+		let path = PathBuf::from(path);
 		let mut items = Vec::from([".".to_owned(), "..".to_owned()]);
-		let mut names = self.ls(path);
+		let mut names = self.ls(&path);
 		items.append(&mut names);
 		let to_skip = if offset == 0 { offset } else { offset + 1 } as usize;
 
 		let mut res = Vec::new();
 		for (i, name) in items.into_iter().enumerate().skip(to_skip) {
-			let mut path = PathBuf::from(path);
-			path.push(&name);
-			let path = path.to_str().unwrap();
-			let stat = self.stat(path).unwrap();
+			let path = path.join(&name);
+			let stat = self.stat(&path).unwrap();
 			res.push(Ok(DirectoryEntryPlus {
 				kind: stat.kind,
 				name: name.into(),
@@ -493,8 +458,7 @@ impl PathFilesystem for IpfsMfs {
 		offset: u64,
 		whence: u32,
 	) -> Result<ReplyLSeek> {
-		println!("lseek {:?}", path);
-		let path = path.ok_or_else(Errno::new_not_exist)?.to_string_lossy();
+		let path = PathBuf::from(path.ok_or_else(Errno::new_not_exist)?);
 		let stat = self.stat(&path).ok_or_else(|| Errno::from(ENOENT))?;
 
 		let whence = whence as i32;
@@ -521,7 +485,6 @@ impl PathFilesystem for IpfsMfs {
 	}
 
 	async fn statfs(&self, _req: Request, _path: &OsStr) -> Result<ReplyStatFs> {
-		println!("statfs");
 		Ok(STATFS)
 	}
 
@@ -537,7 +500,6 @@ impl PathFilesystem for IpfsMfs {
 		length: u64,
 		flags: u64,
 	) -> Result<ReplyCopyFileRange> {
-		println!("copy_file_range");
 		let data = PathFilesystem::read(self, req, path, fh_in, off_in, length as _).await?;
 
 		let data = data.data.as_ref();
