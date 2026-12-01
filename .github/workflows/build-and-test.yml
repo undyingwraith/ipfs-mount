@@ -6,10 +6,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - name: Install kubo
+        run: |
+          wget https://dist.ipfs.tech/kubo/v0.43.1/kubo_v0.43.1_linux-amd64.tar.gz
+          tar -xvzf kubo_v0.43.1_linux-amd64.tar.gz
+          cd kubo
+          sudo bash install.sh
       - name: Build
         run: cargo build --verbose
       - name: Run tests
-        run: cargo test --verbose
+        run: RUST_TEST_THREADS=1 cargo test --verbose
       - name: Check code style
         if: success() || failure()
         run: cargo fmt -- --check
