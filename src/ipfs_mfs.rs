@@ -9,7 +9,7 @@ use std::ffi::OsStr;
 use std::io::Write;
 use std::iter::Iterator;
 use std::num::NonZeroU32;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, SystemTime};
 use std::vec::Vec;
@@ -44,7 +44,7 @@ impl IpfsMfs {
 }
 
 impl ReadonlyBaseFs for IpfsMfs {
-	fn stat(&self, path: &PathBuf) -> Option<FileAttr> {
+	fn stat(&self, path: &Path) -> Option<FileAttr> {
 		let path = self.path.join(PathBuf::from(path).strip_prefix("/").unwrap());
 		let output = Command::new("ipfs")
 			.arg("files")
@@ -99,7 +99,7 @@ impl ReadonlyBaseFs for IpfsMfs {
 		})
 	}
 
-	fn read(&self, path: &PathBuf, offset: u64, size: u32) -> Vec<u8> {
+	fn read(&self, path: &Path, offset: u64, size: u32) -> Vec<u8> {
 		let path = self.path.join(PathBuf::from(path).strip_prefix("/").unwrap());
 		let output = Command::new("ipfs")
 			.arg("files")
@@ -115,7 +115,7 @@ impl ReadonlyBaseFs for IpfsMfs {
 		output.stdout
 	}
 
-	fn ls(&self, path: &PathBuf) -> Vec<String> {
+	fn ls(&self, path: &Path) -> Vec<String> {
 		let path = self.path.join(PathBuf::from(path).strip_prefix("/").unwrap());
 		let output = Command::new("ipfs")
 			.arg("files")
@@ -130,7 +130,7 @@ impl ReadonlyBaseFs for IpfsMfs {
 }
 
 impl WriteableBaseFs for IpfsMfs {
-	fn write(&self, path: &PathBuf, offset: u64, data: &[u8]) {
+	fn write(&self, path: &Path, offset: u64, data: &[u8]) {
 		let path = self.path.join(path.strip_prefix("/").unwrap());
 		let mut child = Command::new("ipfs")
 			.arg("files")
@@ -155,7 +155,7 @@ impl WriteableBaseFs for IpfsMfs {
 		});
 	}
 
-	fn create(&self, path: &PathBuf) {
+	fn create(&self, path: &Path) {
 		let path = self.path.join(PathBuf::from(path).strip_prefix("/").unwrap());
 		let _output = Command::new("ipfs")
 			.arg("files")
@@ -166,7 +166,7 @@ impl WriteableBaseFs for IpfsMfs {
 			.expect("Failed to execute command");
 	}
 
-	fn mkdir(&self, path: &PathBuf) {
+	fn mkdir(&self, path: &Path) {
 		let path = self.path.join(path.strip_prefix("/").unwrap());
 		let _output = Command::new("ipfs")
 			.arg("files")
@@ -176,7 +176,7 @@ impl WriteableBaseFs for IpfsMfs {
 			.expect("Failed to execute command");
 	}
 
-	fn mv(&self, source: &PathBuf, target: &PathBuf) {
+	fn mv(&self, source: &Path, target: &Path) {
 		let source_path = self.path.join(source.strip_prefix("/").unwrap());
 		let target_path = self.path.join(target.strip_prefix("/").unwrap());
 		let _output = Command::new("ipfs")
@@ -188,7 +188,7 @@ impl WriteableBaseFs for IpfsMfs {
 			.expect("Failed to execute command");
 	}
 
-	fn rm(&self, path: &PathBuf) {
+	fn rm(&self, path: &Path) {
 		let path = self.path.join(path.strip_prefix("/").unwrap());
 		let _output = Command::new("ipfs")
 			.arg("files")
@@ -198,7 +198,7 @@ impl WriteableBaseFs for IpfsMfs {
 			.expect("Failed to execute command");
 	}
 
-	fn rmdir(&self, path: &PathBuf) {
+	fn rmdir(&self, path: &Path) {
 		let path = self.path.join(path.strip_prefix("/").unwrap());
 		let _output = Command::new("ipfs")
 			.arg("files")
