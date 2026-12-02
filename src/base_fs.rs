@@ -1,24 +1,24 @@
 use fuse3::path::prelude::*;
-use std::path::PathBuf;
+use std::path::Path;
 
 pub trait ReadonlyBaseFs {
-	fn stat(&self, path: &PathBuf) -> Option<FileAttr>;
+	fn stat(&self, path: &Path) -> Option<FileAttr>;
 
-	fn read(&self, path: &PathBuf, offset: u64, size: u32) -> Vec<u8>;
+	fn read(&self, path: &Path, offset: u64, size: u32) -> Vec<u8>;
 
-	fn ls(&self, path: &PathBuf) -> Vec<String>;
+	fn ls(&self, path: &Path) -> Vec<String>;
 }
 
 pub trait WriteableBaseFs {
-	fn write(&self, path: &PathBuf, offset: u64, data: &[u8]);
+	fn write(&self, path: &Path, offset: u64, data: &[u8]);
 
-	fn create(&self, path: &PathBuf);
+	fn create(&self, path: &Path);
 
-	fn mkdir(&self, path: &PathBuf);
+	fn mkdir(&self, path: &Path);
 
-	fn mv(&self, source: &PathBuf, target: &PathBuf);
+	fn mv(&self, source: &Path, target: &Path);
 
-	fn rm(&self, path: &PathBuf);
+	fn rm(&self, path: &Path);
 
-	fn rmdir(&self, path: &PathBuf);
+	fn rmdir(&self, path: &Path);
 }
